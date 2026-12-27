@@ -10,7 +10,8 @@ from .schedulers import SCHEDULERS
 from .sync import METHODS
 
 METRICS = ["cost_per_1k_writes", "risk_per_1k_writes", "wait_median_min", "wait_p95_min",
-           "failed_pct", "mb_total", "lost_updates", "round_trips", "sessions"]
+           "failed_pct", "mb_total", "lost_updates", "round_trips", "sessions",
+           "battery_mah_per_day"]
 
 
 def _q(values, q):
@@ -77,6 +78,7 @@ def write_summary(summary: list[dict], path: Path, synthetic: bool, seeds: int, 
         "- **At risk**: field-hours per 1,000 writes that existed only on a phone "
         "(lower is safer). The range is the middle half of the runs.",
         "- **Wait**: minutes from a change to the server holding it (median / 95th percentile).",
+        "- **Battery**: estimated radio charge per phone per day, in mAh (assumed current draw).",
         "- **Lost**: field updates the final server copy is missing compared with field-level "
         "last-writer-wins.",
         "- **Best trade-off**: no other design is both cheaper and safer on this trace.",
@@ -88,15 +90,16 @@ def write_summary(summary: list[dict], path: Path, synthetic: bool, seeds: int, 
     for src, rs in by_src.items():
         rs.sort(key=lambda r: (r["risk_per_1k_writes"], r["cost_per_1k_writes"]))
         lines += [f"## {src}", "",
-                  "| Method | When | Cost | At risk (range) | Wait med / p95 | Failed % | MB | Lost | Converged | Best trade-off |",
-                  "|---|---|---:|---:|---:|---:|---:|---:|---|---|"]
+                  "| Method | When | Cost | At risk (range) | Wait med / p95 | Failed % | MB | Battery | Lost | Converged | Best trade-off |",
+                  "|---|---|---:|---:|---:|---:|---:|---:|---:|---|---|"]
         for r in rs:
             lines.append(
                 f"| {METHODS[r['method']].label} | {SCHEDULERS[r['scheduler']].label} "
                 f"| {_fmt(r['cost_per_1k_writes'], 3)} "
                 f"| {_fmt(r['risk_per_1k_writes'])} ({_fmt(r['risk_per_1k_writes_q1'], 0)}-{_fmt(r['risk_per_1k_writes_q3'], 0)}) "
                 f"| {_fmt(r['wait_median_min'])} / {_fmt(r['wait_p95_min'])} "
-                f"| {_fmt(r['failed_pct'])} | {_fmt(r['mb_total'])} | {_fmt(r['lost_updates'], 0)} "
+                f"| {_fmt(r['failed_pct'])} | {_fmt(r['mb_total'])} | {_fmt(r['battery_mah_per_day'])} "
+                f"| {_fmt(r['lost_updates'], 0)} "
                 f"| {'yes' if r['converged_all'] else 'NO'} | {'yes' if r['pareto'] else ''} |")
         lines.append("")
     Path(path).write_text("\n".join(lines))

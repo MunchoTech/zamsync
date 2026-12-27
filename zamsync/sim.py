@@ -313,6 +313,8 @@ def run(trace: Trace, schedule: Schedule, workload: Workload, method, scheduler,
         "wait_median_min": round(statistics.median(waits) / 60, 1) if waits else None,
         "wait_p95_min": round(waits[int(0.95 * (len(waits) - 1))] / 60, 1) if waits else None,
         "radio_minutes": round(radio_s / 60, 1),
+        # per phone per day, so runs of different lengths can be compared
+        "battery_mah_per_day": round(cost.battery_mah(radio_s) / len(devices) / (end / DAY), 2),
         "superseded": tracker.superseded,
         "unsynced_at_end": tracker.unsynced_at_end,
         "lost_updates": lost,
