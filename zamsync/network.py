@@ -37,6 +37,8 @@ class CostModel:
     timeout_s: float = 30.0       # request gives up after this long
     keepalive_s: float = 30.0     # idle connection is reused within this window
     tail_s: float = 8.0           # ASSUMPTION: radio stays in high power after the last byte
+    # ASSUMPTION: average extra current while the radio is active. Measure on a real phone.
+    radio_ma: float = 200.0
     # ASSUMPTION: on a 'degraded' link the phone shows bars but some requests
     # simply hang until the timeout (DNS, congested backhaul, captive states).
     degraded_stall_p: float = 0.3
@@ -44,6 +46,12 @@ class CostModel:
 
     def cost(self, nbytes: float) -> float:
         return nbytes / 1e9 * self.price_per_gb
+
+    def battery_mah(self, radio_seconds: float) -> float:
+        """Battery charge used by the radio: current (mA) x time (hours)."""
+        if radio_seconds < 0:
+            raise ValueError("radio_seconds cannot be negative")
+        return radio_seconds / 3600.0 * self.radio_ma
 
 
 @dataclass

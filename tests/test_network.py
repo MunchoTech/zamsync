@@ -1,3 +1,5 @@
+import pytest
+
 from zamsync.network import CostModel, Link
 from zamsync.traces import Segment, Trace
 
@@ -43,3 +45,15 @@ def test_degraded_links_sometimes_stall():
     assert not link.upload(0, 100, True).ok
     cost.degraded_stall_p = 0.0
     assert Link(trace("degraded", "degraded"), cost).upload(0, 100, True).ok
+
+
+def test_battery_is_current_times_hours():
+    cost = CostModel(radio_ma=200)
+    assert cost.battery_mah(3600) == pytest.approx(200)
+    assert cost.battery_mah(1800) == pytest.approx(100)
+    assert cost.battery_mah(0) == 0
+
+
+def test_battery_rejects_negative_time():
+    with pytest.raises(ValueError):
+        CostModel().battery_mah(-1)
