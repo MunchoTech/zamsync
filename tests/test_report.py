@@ -21,7 +21,9 @@ def test_summary_reports_battery_with_matching_columns(tmp_path):
     rows = small_rows()
     assert all(r["battery_mah_per_day"] > 0 for r in rows)
     out = tmp_path / "summary.md"
-    write_summary(summarize(rows), out, synthetic=True, seeds=2, days=1)
-    table = [line for line in out.read_text().splitlines() if line.startswith("|")]
+    write_summary(summarize(rows), out, synthetic=True, seeds=2, days=1, rows=rows)
+    main, comparison = out.read_text().split("## Forecast compared")
+    assert "| urban | On connect |" in comparison
+    table = [line for line in main.splitlines() if line.startswith("|")]
     assert "Battery" in table[0]
     assert len({line.count("|") for line in table}) == 1

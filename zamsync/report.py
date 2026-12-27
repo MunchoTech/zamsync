@@ -7,6 +7,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from .schedulers import SCHEDULERS
+from .stats import bootstrap_ci, paired_differences
 from .sync import METHODS
 
 METRICS = ["cost_per_1k_writes", "risk_per_1k_writes", "wait_median_min", "wait_p95_min",
@@ -62,7 +63,33 @@ def _fmt(v, digits=1):
     return str(v)
 
 
-def write_summary(summary: list[dict], path: Path, synthetic: bool, seeds: int, days: int) -> None:
+def _comparison_lines(rows: list[dict]) -> list[str]:
+    """Forecast against the other schedules, delta sync, paired by seed."""
+    body = []
+    for src in dict.fromkeys(r["source"] for r in rows):
+        for other in ("on_connect", "periodic"):
+            cells = []
+            for metric, digits in (("risk_per_1k_writes", 1), ("battery_mah_per_day", 1),
+                                   ("cost_per_1k_writes", 4)):
+                diffs = paired_differences(rows, src, "delta", "forecast", other, metric)
+                if len(diffs) < 2:
+                    break
+                low, high = bootstrap_ci(diffs)
+                cells.append(f"{statistics.median(diffs):+.{digits}f} [{low:+.{digits}f}, {high:+.{digits}f}]")
+            else:
+                body.append(f"| {src} | {SCHEDULERS[other].label} | " + " | ".join(cells) + " |")
+    if not body:
+        return []
+    return ["## Forecast compared with the other schedules", "",
+            "Delta sync only. Median difference (forecast minus the other schedule) within each seed, "
+            "with a 95% bootstrap interval. Negative means forecast is lower, which is better. "
+            "An interval that crosses zero is inconclusive; with few seeds the intervals are rough.", "",
+            "| Network | Compared with | At risk | Battery (mAh/day) | Cost |",
+            "|---|---|---:|---:|---:|", *body, ""]
+
+
+def write_summary(summary: list[dict], path: Path, synthetic: bool, seeds: int, days: int,
+                  rows: list[dict] | None = None) -> None:
     lines = ["# ZamSync results", ""]
     if synthetic:
         lines += [
@@ -102,6 +129,7 @@ def write_summary(summary: list[dict], path: Path, synthetic: bool, seeds: int, 
                 f"| {_fmt(r['lost_updates'], 0)} "
                 f"| {'yes' if r['converged_all'] else 'NO'} | {'yes' if r['pareto'] else ''} |")
         lines.append("")
+    lines += _comparison_lines(rows or [])
     Path(path).write_text("\n".join(lines))
 
 

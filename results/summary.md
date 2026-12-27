@@ -61,3 +61,16 @@ Medians over 5 seeds of 14 days each, two phones, one server.
 | Batch upload | Every 30 min | 0.011 | 421.5 (393-447) | 18.3 / 94.9 | 7.2 | 8.1 | 24.6 | 4 | yes |  |
 | Digest sync | Every 30 min | 0.019 | 479.0 (474-493) | 19.4 / 111.4 | 9.1 | 13.3 | 26.9 | 0 | yes |  |
 | Full-state sync | Every 30 min | 0.837 | 501.0 (498-504) | 19.6 / 118.8 | 14.4 | 596.1 | 45.6 | 0 | yes |  |
+
+## Forecast compared with the other schedules
+
+Delta sync only. Median difference (forecast minus the other schedule) within each seed, with a 95% bootstrap interval. Negative means forecast is lower, which is better. An interval that crosses zero is inconclusive; with few seeds the intervals are rough.
+
+| Network | Compared with | At risk | Battery (mAh/day) | Cost |
+|---|---|---:|---:|---:|
+| urban | On connect | +206.1 [+195.0, +212.9] | -11.3 [-11.7, -11.1] | -0.0058 [-0.0063, -0.0058] |
+| urban | Every 30 min | -46.0 [-52.4, -38.8] | -13.1 [-13.4, -12.7] | -0.0066 [-0.0070, -0.0066] |
+| periurban | On connect | +202.1 [+193.6, +210.3] | -13.1 [-14.5, -12.3] | -0.0058 [-0.0063, -0.0056] |
+| periurban | Every 30 min | -35.2 [-53.6, -27.0] | -14.0 [-14.8, -12.7] | -0.0064 [-0.0068, -0.0062] |
+| loadshedding | On connect | +124.0 [+114.7, +139.5] | -9.3 [-10.4, -8.5] | -0.0039 [-0.0041, -0.0035] |
+| loadshedding | Every 30 min | -121.4 [-139.2, -117.3] | -7.6 [-10.2, -5.8] | -0.0037 [-0.0041, -0.0033] |

@@ -87,7 +87,8 @@ def main() -> None:
 
     from .report import plot, summarize, write_summary
     summary = summarize(rows)
-    write_summary(summary, out / "summary.md", synthetic=not args.trace, seeds=args.seeds, days=args.days)
+    write_summary(summary, out / "summary.md", synthetic=not args.trace, seeds=args.seeds, days=args.days,
+                  rows=rows)
     print(f"Wrote {out / 'runs.csv'} and {out / 'summary.md'}")
     try:
         plot(summary, out / "tradeoff.png", currency=CostModel.currency)
