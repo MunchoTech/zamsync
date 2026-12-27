@@ -1,6 +1,9 @@
 import json
 
-from zamsync.traces import Schedule, Trace, classify_probe, from_probes, synthesize
+import pytest
+
+from zamsync.traces import (Schedule, Segment, Trace, classify_probe, from_probes, outage_stats,
+                            synthesize)
 
 
 def test_synthetic_trace_is_contiguous_and_reproducible():
@@ -41,3 +44,25 @@ def test_probe_classification_and_gaps(tmp_path):
     assert tr.segments[0].state == "up"
     assert any(s.state == "down" and s.start == 1200 for s in tr.segments)   # logging gap
     assert "gaps" in tr.label
+
+
+def _trace_of(*spans):
+    """Build a trace from (state, minutes) pairs."""
+    segs, t = [], 0.0
+    for state, minutes in spans:
+        segs.append(Segment(t, t + minutes * 60, state, 100, 800, 800, 0.0))
+        t += minutes * 60
+    return Trace(segs)
+
+
+def test_outage_stats_joins_back_to_back_down_segments():
+    o = outage_stats(_trace_of(("up", 10), ("down", 5), ("down", 15), ("up", 60), ("down", 10)))
+    assert o["outages"] == 2
+    assert o["median_min"] == 15 and o["longest_min"] == 20
+    assert o["down_share"] == pytest.approx(0.3)
+
+
+def test_outage_stats_without_outages():
+    o = outage_stats(_trace_of(("up", 60), ("degraded", 60)))
+    assert o["outages"] == 0 and o["longest_min"] == 0
+    assert outage_stats(Trace([]))["per_day"] == 0

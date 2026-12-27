@@ -26,6 +26,7 @@ import csv
 import json
 import math
 import random
+import statistics
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -96,6 +97,39 @@ class Trace:
                                     float(row["rtt_ms"]), float(row["down_kbps"]),
                                     float(row["up_kbps"]), float(row["loss"])))
         return cls(segs, label=Path(path).stem)
+
+
+def outage_stats(trace: Trace) -> dict:
+    """How often the network drops and for how long.
+
+    Two networks can both be down 10% of the time, one in short blips and one
+    in day-long blackouts. Share alone hides that, so this counts outages.
+    Back-to-back 'down' segments are one outage.
+    """
+    spans: list[list[float]] = []
+    for s in trace.segments:
+        if s.state != "down":
+            continue
+        if spans and s.start <= spans[-1][1]:
+            spans[-1][1] = max(spans[-1][1], s.end)
+        else:
+            spans.append([s.start, s.end])
+    minutes = [(end - start) / MINUTE for start, end in spans]
+    days = trace.duration / DAY
+    return {
+        "outages": len(minutes),
+        "per_day": len(minutes) / days if days else 0.0,
+        "median_min": statistics.median(minutes) if minutes else 0.0,
+        "longest_min": max(minutes, default=0.0),
+        "down_share": trace.share("down"),
+    }
+
+
+def describe(trace: Trace) -> str:
+    o = outage_stats(trace)
+    return (f"{trace.label}: up {trace.share('up'):.0%}, degraded {trace.share('degraded'):.0%}, "
+            f"down {o['down_share']:.0%}; {o['outages']} outages ({o['per_day']:.1f} per day), "
+            f"median {o['median_min']:.0f} min, longest {o['longest_min']:.0f} min")
 
 
 @dataclass
@@ -300,21 +334,23 @@ def main() -> None:
     c.add_argument("--probes", required=True)
     c.add_argument("--interval", type=float, default=300.0)
     c.add_argument("--out", required=True)
+    i = sub.add_parser("stats", help="describe an existing trace CSV")
+    i.add_argument("trace")
     args = ap.parse_args()
 
-    if args.cmd == "synth":
+    if args.cmd == "stats":
+        print(describe(Trace.load_csv(args.trace)))
+    elif args.cmd == "synth":
         trace, sched = synthesize(args.kind, args.days, args.seed, args.shedding_hours, args.backup_hours)
         out = Path(args.out)
         out.mkdir(parents=True, exist_ok=True)
         trace.save_csv(out / f"{trace.label}.csv")
         sched.save(out / f"{trace.label}.schedule.json")
-        print(f"{trace.label}: up {trace.share('up'):.0%}, degraded {trace.share('degraded'):.0%}, "
-              f"down {trace.share('down'):.0%} -> {out}")
+        print(f"{describe(trace)} -> {out}")
     else:
         trace = from_probes(args.probes, args.interval)
         trace.save_csv(args.out)
-        print(f"{trace.label}: up {trace.share('up'):.0%}, degraded {trace.share('degraded'):.0%}, "
-              f"down {trace.share('down'):.0%} -> {args.out}")
+        print(f"{describe(trace)} -> {args.out}")
 
 
 if __name__ == "__main__":
