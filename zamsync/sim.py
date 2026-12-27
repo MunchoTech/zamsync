@@ -21,8 +21,9 @@ from dataclasses import dataclass, field
 
 from .crdt import Key, Store
 from .network import CostModel, IdealLink, Link
+from .photos import send_photos
 from .traces import DAY, Schedule, Trace
-from .workload import Workload, expected_final
+from .workload import Photo, Workload, expected_final
 
 
 # --------------------------------------------------------------------------
@@ -34,6 +35,7 @@ class Device:
     id: str
     store: Store
     unacked: dict[Key, float] = field(default_factory=dict)   # key -> time first changed
+    photos: list[Photo] = field(default_factory=list)         # waiting to upload, oldest first
     last_seen_seq: int = 0          # delta sync: server log position
     last_seen_rec_seq: int = 0      # batch sync: server record log position
     conn_until: float = -math.inf   # open connection usable until this time
@@ -55,8 +57,13 @@ class Device:
         return (c + 1) / (n + 2)
 
     @property
-    def oldest_unacked(self) -> float | None:
-        return min(self.unacked.values()) if self.unacked else None
+    def has_pending(self) -> bool:
+        return bool(self.unacked or self.photos)
+
+    @property
+    def oldest_pending(self) -> float | None:
+        times = list(self.unacked.values()) + [p.t for p in self.photos[:1]]
+        return min(times) if times else None
 
 
 class Server:
@@ -242,7 +249,10 @@ def run(trace: Trace, schedule: Schedule, workload: Workload, method, scheduler,
         scheduler.reset(dev)
 
     writes = workload.writes
-    wi = 0
+    wi = pi = 0
+    photo_bytes = 0.0
+    photo_waits: list[float] = []
+    delivered_bytes = 0
     t = 0.0
     end = trace.duration
     sessions = failed = round_trips = 0
@@ -257,6 +267,9 @@ def run(trace: Trace, schedule: Schedule, workload: Workload, method, scheduler,
                     tracker.local_write(dev.id, e.key, w.t)
                     dev.unacked.setdefault(e.key, w.t)
             wi += 1
+        while pi < len(workload.photos) and workload.photos[pi].t <= t:
+            devices[workload.photos[pi].dev].photos.append(workload.photos[pi])
+            pi += 1
         connected = sim.link.connected(t)
         for dev in devices.values():
             dev.observe(t, connected)
@@ -264,6 +277,13 @@ def run(trace: Trace, schedule: Schedule, workload: Workload, method, scheduler,
                 continue
             if scheduler.should_sync(sim, dev, t, connected):
                 s = method.session(sim, dev, t)
+                photos_ok = True
+                if s.ok and dev.photos:
+                    before = s.up_bytes + s.down_bytes
+                    photos_ok, delivered = send_photos(s, dev)
+                    photo_bytes += s.up_bytes + s.down_bytes - before
+                    photo_waits += [done - p.t for p, done in delivered]
+                    delivered_bytes += sum(p.size for p, _ in delivered)
                 sessions += 1
                 failed += not s.ok
                 round_trips += s.round_trips
@@ -274,7 +294,7 @@ def run(trace: Trace, schedule: Schedule, workload: Workload, method, scheduler,
                 dev.last_attempt = t
                 if s.ok:
                     dev.last_success = s.t
-                scheduler.on_result(sim, dev, t, s.ok)
+                scheduler.on_result(sim, dev, t, s.ok and photos_ok)
         t += tick
     tracker.finish(end)
 
@@ -316,6 +336,11 @@ def run(trace: Trace, schedule: Schedule, workload: Workload, method, scheduler,
         "radio_minutes": round(radio_s / 60, 1),
         # per phone per day, so runs of different lengths can be compared
         "battery_mah_per_day": round(cost.battery_mah(radio_s) / len(devices) / (end / DAY), 2),
+        "photos_taken": len(workload.photos),
+        "photos_delivered": len(photo_waits),
+        "photo_mb_billed": round(photo_bytes / 1e6, 3),
+        "photo_mb_delivered": round(delivered_bytes / 1e6, 3),
+        "photo_wait_median_min": round(statistics.median(photo_waits) / 60, 1) if photo_waits else None,
         "superseded": tracker.superseded,
         "unsynced_at_end": tracker.unsynced_at_end,
         "lost_updates": lost,

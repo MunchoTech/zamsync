@@ -49,7 +49,7 @@ class OnConnect:
     def should_sync(self, sim, dev, t, connected) -> bool:
         if not connected or t < dev.retry_at:
             return False
-        return bool(dev.unacked) or t - dev.last_success >= self.pull_every_s
+        return dev.has_pending or t - dev.last_success >= self.pull_every_s
 
     def on_result(self, sim, dev, t, ok) -> None:
         dev.backoff = self.min_gap_s if ok else min(dev.backoff * 2, self.max_backoff_s)
@@ -76,12 +76,12 @@ class Forecast:
         if not connected or t < dev.retry_at:
             return False
         stale = t - dev.last_success >= self.max_gap_s
-        if not dev.unacked:
+        if not dev.has_pending:
             return stale
         next_hour = int((t % DAY) // 3600) + 1
         return (
             len(dev.unacked) >= self.batch_keys
-            or t - dev.oldest_unacked >= self.max_wait_s
+            or t - dev.oldest_pending >= self.max_wait_s
             or dev.p_connected(next_hour) < self.p_threshold
             or sim.outage_risk_soon(t, self.warn_s)
             or stale

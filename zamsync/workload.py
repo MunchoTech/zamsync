@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import random
 import string
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .crdt import Entry
 
@@ -38,11 +38,20 @@ class Write:
         return [Entry(self.record, f, v, self.t, self.dev) for f, v in self.values]
 
 
+@dataclass(frozen=True, slots=True)
+class Photo:
+    t: float
+    dev: str
+    id: str
+    size: int      # bytes
+
+
 @dataclass
 class Workload:
     seed_entries: list[Entry]
     writes: list[Write]
     devices: tuple[str, ...]
+    photos: list[Photo] = field(default_factory=list)
 
     @property
     def field_writes(self) -> int:
@@ -78,7 +87,8 @@ def _value(rng: random.Random, field: str) -> str:
 
 def generate(days: int = 14, seed: int = 0, devices: tuple[str, ...] = ("A", "B"),
              shared_records: int = 300, creates_per_day: float = 15.0, edits_per_day: float = 30.0,
-             work_start_h: float = 7.5, work_end_h: float = 17.5) -> Workload:
+             work_start_h: float = 7.5, work_end_h: float = 17.5,
+             photos_per_day: float = 0.0) -> Workload:
     rng = random.Random(seed)
 
     seed_entries = []
@@ -118,7 +128,24 @@ def generate(days: int = 14, seed: int = 0, devices: tuple[str, ...] = ("A", "B"
                     fields = rng.sample(FIELDS[4:], k=rng.randint(1, 3))   # visit fields change most
                     writes.append(Write(t, dev, rid, tuple((f, _value(rng, f)) for f in fields), "edit"))
     writes.sort(key=lambda w: (w.t, w.dev))
-    return Workload(seed_entries, writes, devices)
+    photos = _photos(days, seed, devices, photos_per_day, work_start_h, work_end_h)
+    return Workload(seed_entries, writes, devices, photos)
+
+
+def _photos(days: int, seed: int, devices: tuple[str, ...], per_day: float,
+            work_start_h: float, work_end_h: float) -> list[Photo]:
+    """Uses its own random stream, so adding photos never changes the form writes."""
+    rng = random.Random(f"photos-{seed}")
+    out: list[Photo] = []
+    for dev in devices:
+        for d in range(days):
+            if per_day <= 0 or d % 7 == 6:
+                continue
+            for _ in range(_poisson(rng, per_day)):
+                t = d * DAY + rng.uniform(work_start_h, work_end_h) * 3600
+                # ASSUMPTION: photos compressed by the app to 150-400 kB.
+                out.append(Photo(t, dev, f"{dev}-P{len(out):05d}", rng.randint(150_000, 400_000)))
+    return sorted(out, key=lambda p: (p.t, p.dev))
 
 
 def _poisson(rng: random.Random, lam: float) -> int:

@@ -37,15 +37,15 @@ def _trace(source: str, seed: int, days: int, schedule_path: str | None):
 
 
 @lru_cache(maxsize=None)
-def _workload(seed: int, days: int):
-    return generate(days=days, seed=seed)
+def _workload(seed: int, days: int, photos: float = 0.0):
+    return generate(days=days, seed=seed, photos_per_day=photos)
 
 
 def _job(args: tuple) -> dict:
-    source, seed, days, schedule_path, method, scheduler, price = args
+    source, seed, days, schedule_path, method, scheduler, price, photos = args
     trace, schedule = _trace(source, seed, days, schedule_path)
     wl_days = max(1, int(trace.duration // 86_400))
-    workload = _workload(seed, min(days, wl_days))
+    workload = _workload(seed, min(days, wl_days), photos)
     row = run(trace, schedule, workload, METHODS[method], SCHEDULERS[scheduler],
               cost=CostModel(price_per_gb=price), seed=seed)
     row["source"] = source if source in ("urban", "periurban", "loadshedding") else Path(source).stem
@@ -64,13 +64,15 @@ def main() -> None:
     ap.add_argument("--schedulers", nargs="+", default=list(SCHEDULERS))
     ap.add_argument("--price-per-gb", type=float, default=CostModel.price_per_gb,
                     help="data price per GB (default: US$8.01, Cable.co.uk 2023 average for Zambia)")
+    ap.add_argument("--photos-per-day", type=float, default=0.0,
+                    help="average photos each phone takes per working day")
     ap.add_argument("--bundles", help="prepaid bundle prices JSON; adds bundle cost columns to runs.csv")
     ap.add_argument("--workers", type=int, default=os.cpu_count() or 2)
     ap.add_argument("--out", default="results")
     args = ap.parse_args()
 
     sources = args.trace or args.kinds
-    jobs = [(src, seed, args.days, args.schedule, m, s, args.price_per_gb)
+    jobs = [(src, seed, args.days, args.schedule, m, s, args.price_per_gb, args.photos_per_day)
             for src in sources for seed in range(1, args.seeds + 1)
             for m in args.methods for s in args.schedulers]
     print(f"Running {len(jobs)} simulations on {args.workers} workers...")
