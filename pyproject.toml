@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "zamsync"
+version = "0.1.0"
+description = "Trace-driven test bench for offline-first sync under Zambian mobile-network conditions"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+plot = ["matplotlib>=3.7"]
+dev = ["pytest>=7", "matplotlib>=3.7"]
+
+[tool.setuptools.packages.find]
+include = ["zamsync*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,100 @@
+"""Run the full comparison grid and write results.
+
+Synthetic traces (the default):
+  python -m zamsync.experiment --days 14 --seeds 5 --out results
+
+Your own traces from the logger (after converting them with zamsync.traces):
+  python -m zamsync.experiment --trace data/real/mtn.csv --schedule data/real/zesco.json --seeds 5
+
+Writes runs.csv (one row per run), summary.md (medians across seeds) and,
+if matplotlib is installed, tradeoff.png.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import os
+import time
+from concurrent.futures import ProcessPoolExecutor
+from functools import lru_cache
+from pathlib import Path
+
+from .network import CostModel
+from .schedulers import SCHEDULERS
+from .sim import run
+from .sync import METHODS
+from .traces import Schedule, Trace, synthesize
+from .workload import generate
+
+
+@lru_cache(maxsize=None)
+def _trace(source: str, seed: int, days: int, schedule_path: str | None):
+    if source in ("urban", "periurban", "loadshedding"):
+        return synthesize(source, days=days, seed=seed)
+    return Trace.load_csv(source), Schedule.load(schedule_path)
+
+
+@lru_cache(maxsize=None)
+def _workload(seed: int, days: int):
+    return generate(days=days, seed=seed)
+
+
+def _job(args: tuple) -> dict:
+    source, seed, days, schedule_path, method, scheduler, price = args
+    trace, schedule = _trace(source, seed, days, schedule_path)
+    wl_days = max(1, int(trace.duration // 86_400))
+    workload = _workload(seed, min(days, wl_days))
+    row = run(trace, schedule, workload, METHODS[method], SCHEDULERS[scheduler],
+              cost=CostModel(price_per_gb=price), seed=seed)
+    row["source"] = source if source in ("urban", "periurban", "loadshedding") else Path(source).stem
+    row["seed"] = seed
+    return row
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--kinds", nargs="+", default=["urban", "periurban", "loadshedding"])
+    ap.add_argument("--trace", action="append", help="real trace CSV (repeatable); replaces --kinds")
+    ap.add_argument("--schedule", help="published load-shedding schedule JSON for --trace")
+    ap.add_argument("--days", type=int, default=14)
+    ap.add_argument("--seeds", type=int, default=5)
+    ap.add_argument("--methods", nargs="+", default=list(METHODS))
+    ap.add_argument("--schedulers", nargs="+", default=list(SCHEDULERS))
+    ap.add_argument("--price-per-gb", type=float, default=CostModel.price_per_gb,
+                    help="data price per GB (default: US$8.01, Cable.co.uk 2023 average for Zambia)")
+    ap.add_argument("--workers", type=int, default=os.cpu_count() or 2)
+    ap.add_argument("--out", default="results")
+    args = ap.parse_args()
+
+    sources = args.trace or args.kinds
+    jobs = [(src, seed, args.days, args.schedule, m, s, args.price_per_gb)
+            for src in sources for seed in range(1, args.seeds + 1)
+            for m in args.methods for s in args.schedulers]
+    print(f"Running {len(jobs)} simulations on {args.workers} workers...")
+    t0 = time.time()
+    with ProcessPoolExecutor(max_workers=args.workers) as pool:
+        rows = list(pool.map(_job, jobs, chunksize=4))
+    print(f"Done in {time.time() - t0:.0f}s")
+
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    fields = ["source", "seed"] + [k for k in rows[0] if k not in ("source", "seed")]
+    with (out / "runs.csv").open("w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=fields)
+        w.writeheader()
+        w.writerows(rows)
+
+    from .report import plot, summarize, write_summary
+    summary = summarize(rows)
+    write_summary(summary, out / "summary.md", synthetic=not args.trace, seeds=args.seeds, days=args.days)
+    print(f"Wrote {out / 'runs.csv'} and {out / 'summary.md'}")
+    try:
+        plot(summary, out / "tradeoff.png", currency=CostModel.currency)
+        print(f"Wrote {out / 'tradeoff.png'}")
+    except ImportError:
+        print("matplotlib not installed: skipped the chart (pip install matplotlib)")
+
+
+if __name__ == "__main__":
+    main()
