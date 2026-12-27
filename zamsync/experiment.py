@@ -20,6 +20,7 @@ from concurrent.futures import ProcessPoolExecutor
 from functools import lru_cache
 from pathlib import Path
 
+from .bundles import bundle_cost, load_bundles
 from .network import CostModel
 from .schedulers import SCHEDULERS
 from .sim import run
@@ -63,6 +64,7 @@ def main() -> None:
     ap.add_argument("--schedulers", nargs="+", default=list(SCHEDULERS))
     ap.add_argument("--price-per-gb", type=float, default=CostModel.price_per_gb,
                     help="data price per GB (default: US$8.01, Cable.co.uk 2023 average for Zambia)")
+    ap.add_argument("--bundles", help="prepaid bundle prices JSON; adds bundle cost columns to runs.csv")
     ap.add_argument("--workers", type=int, default=os.cpu_count() or 2)
     ap.add_argument("--out", default="results")
     args = ap.parse_args()
@@ -76,6 +78,13 @@ def main() -> None:
     with ProcessPoolExecutor(max_workers=args.workers) as pool:
         rows = list(pool.map(_job, jobs, chunksize=4))
     print(f"Done in {time.time() - t0:.0f}s")
+
+    if args.bundles:
+        currency, bundles = load_bundles(args.bundles)
+        for r in rows:
+            price, bundle = bundle_cost(r["mb_total"] / r["phones"], r["days"], bundles)
+            r[f"bundle_cost_per_phone_{currency}"] = price
+            r["bundle"] = bundle.name
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)

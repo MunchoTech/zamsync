@@ -1,0 +1,9 @@
+{
+ "note": "PLACEHOLDER PRICES, not real offers. Replace with prices you recorded from an operator, with the date.",
+ "currency": "ZMW",
+ "bundles": [
+  {"name": "daily", "mb": 50, "price": 3, "valid_days": 1},
+  {"name": "weekly", "mb": 500, "price": 20, "valid_days": 7},
+  {"name": "monthly", "mb": 2000, "price": 70, "valid_days": 30}
+ ]
+}
