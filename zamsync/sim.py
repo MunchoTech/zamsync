@@ -36,6 +36,7 @@ class Device:
     store: Store
     unacked: dict[Key, float] = field(default_factory=dict)   # key -> time first changed
     photos: list[Photo] = field(default_factory=list)         # waiting to upload, oldest first
+    photo_offset: int = 0           # bytes of photos[0] the server has acknowledged
     last_seen_seq: int = 0          # delta sync: server log position
     last_seen_rec_seq: int = 0      # batch sync: server record log position
     conn_until: float = -math.inf   # open connection usable until this time
@@ -235,7 +236,7 @@ class Sim:
 
 def run(trace: Trace, schedule: Schedule, workload: Workload, method, scheduler,
         cost: CostModel | None = None, tick: float = 60.0, fanout: int = 16, depth: int = 3,
-        seed: int = 0) -> dict:
+        seed: int = 0, photo_chunk: int | None = None) -> dict:
     cost = cost or CostModel()
     server = Server(Store("server", fanout, depth))
     devices = {d: Device(d, Store(d, fanout, depth)) for d in workload.devices}
@@ -280,7 +281,7 @@ def run(trace: Trace, schedule: Schedule, workload: Workload, method, scheduler,
                 photos_ok = True
                 if s.ok and dev.photos:
                     before = s.up_bytes + s.down_bytes
-                    photos_ok, delivered = send_photos(s, dev)
+                    photos_ok, delivered = send_photos(s, dev, photo_chunk)
                     photo_bytes += s.up_bytes + s.down_bytes - before
                     photo_waits += [done - p.t for p, done in delivered]
                     delivered_bytes += sum(p.size for p, _ in delivered)

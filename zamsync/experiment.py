@@ -42,12 +42,12 @@ def _workload(seed: int, days: int, photos: float = 0.0):
 
 
 def _job(args: tuple) -> dict:
-    source, seed, days, schedule_path, method, scheduler, price, photos = args
+    source, seed, days, schedule_path, method, scheduler, price, photos, chunk = args
     trace, schedule = _trace(source, seed, days, schedule_path)
     wl_days = max(1, int(trace.duration // 86_400))
     workload = _workload(seed, min(days, wl_days), photos)
     row = run(trace, schedule, workload, METHODS[method], SCHEDULERS[scheduler],
-              cost=CostModel(price_per_gb=price), seed=seed)
+              cost=CostModel(price_per_gb=price), seed=seed, photo_chunk=chunk)
     row["source"] = source if source in ("urban", "periurban", "loadshedding") else Path(source).stem
     row["seed"] = seed
     return row
@@ -66,13 +66,16 @@ def main() -> None:
                     help="data price per GB (default: US$8.01, Cable.co.uk 2023 average for Zambia)")
     ap.add_argument("--photos-per-day", type=float, default=0.0,
                     help="average photos each phone takes per working day")
+    ap.add_argument("--photo-chunk-kb", type=int, default=0,
+                    help="send photos in resumable chunks of this size (0 = whole photo per request)")
     ap.add_argument("--bundles", help="prepaid bundle prices JSON; adds bundle cost columns to runs.csv")
     ap.add_argument("--workers", type=int, default=os.cpu_count() or 2)
     ap.add_argument("--out", default="results")
     args = ap.parse_args()
 
     sources = args.trace or args.kinds
-    jobs = [(src, seed, args.days, args.schedule, m, s, args.price_per_gb, args.photos_per_day)
+    jobs = [(src, seed, args.days, args.schedule, m, s, args.price_per_gb, args.photos_per_day,
+             args.photo_chunk_kb * 1000 or None)
             for src in sources for seed in range(1, args.seeds + 1)
             for m in args.methods for s in args.schedulers]
     print(f"Running {len(jobs)} simulations on {args.workers} workers...")
